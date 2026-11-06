@@ -1,0 +1,284 @@
+:root {
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 1rem;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  /* Hosts such as Copilot already scroll the card; avoid a second scrollbar. */
+  overflow: hidden;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 400px;
+  color: var(--color-text-secondary, #888);
+  font-size: 14px;
+}
+
+.error {
+  padding: 20px;
+  color: var(--color-text-danger, #ff6b6b);
+}
+
+.threejs-container {
+  width: 100%;
+  position: relative;
+}
+
+.error-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-danger, #ff6b6b);
+  background: var(--color-background-secondary, rgba(26, 26, 46, 0.9));
+  border-radius: var(--border-radius-md, 8px);
+  font-family: var(--font-sans, system-ui);
+  padding: 20px;
+}
+
+/* The canvas and everything laid over it */
+.scene-stage {
+  position: relative;
+  width: 100%;
+}
+
+/* Bars the card lays over the canvas: tools top-left, views bottom-left,
+   playback bottom-right. The fullscreen button and sync pill are top-right. */
+.scene-bar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: 12px var(--font-sans, system-ui, sans-serif);
+  z-index: 100;
+  user-select: none;
+}
+
+.scene-toolbar {
+  top: 10px;
+  left: 10px;
+}
+
+.scene-views {
+  bottom: 10px;
+  left: 10px;
+}
+
+.scene-playback {
+  bottom: 10px;
+  right: 10px;
+}
+
+.scene-bar button {
+  border: none;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font: inherit;
+  line-height: 1.2;
+  color: #fff;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scene-bar button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.scene-bar button.active {
+  background: rgba(255, 255, 255, 0.9);
+  color: #111;
+}
+
+.scene-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.scene-bar .scene-undo {
+  font-size: 15px;
+  padding: 2px 8px;
+}
+
+.scene-toolbar-label {
+  padding: 0 8px;
+  opacity: 0.9;
+}
+
+/* Labels pinned above objects (drawn by CSS2DRenderer) */
+.scene-labels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 50;
+}
+
+.scene-label {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 2px 8px;
+  margin-bottom: 8px;
+  border-radius: 4px;
+  font: 500 12px var(--font-sans, system-ui, sans-serif);
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--color-text-primary, light-dark(#242424, #fff));
+  background: var(--color-background-primary, light-dark(rgba(255, 255, 255, 0.92), rgba(36, 36, 36, 0.92)));
+  border: 1px solid var(--color-border-primary, light-dark(rgba(0, 0, 0, 0.15), rgba(255, 255, 255, 0.2)));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.scene-label:hover {
+  border-color: #ffc83d;
+}
+
+.scene-label.selected {
+  border-color: #ffc83d;
+  box-shadow: 0 0 0 2px rgba(255, 200, 61, 0.45);
+}
+
+/* "Synced with Copilot" pill, next to the fullscreen button */
+.sync-badge {
+  position: absolute;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  z-index: 100;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.sync-badge.syncing {
+  opacity: 0.7;
+}
+
+.sync-badge.failed {
+  background: rgba(160, 40, 40, 0.8);
+}
+
+.sync-badge.partial {
+  background: rgba(150, 100, 20, 0.85);
+}
+
+/* Follow-up actions under the scene (the host's guidelines: at most two) */
+.actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.action-btn {
+  border: 1px solid var(--color-border-primary, light-dark(#d1d1d1, #5c5c5c));
+  border-radius: 4px;
+  background: var(--color-background-primary, light-dark(#fff, #292929));
+  color: var(--color-text-primary, light-dark(#242424, #fff));
+  font: 500 13px var(--font-sans, system-ui, sans-serif);
+  line-height: 20px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.action-btn:hover:not(:disabled) {
+  background: var(--color-background-secondary, light-dark(#f5f5f5, #3d3d3d));
+}
+
+.action-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.action-error {
+  color: var(--color-text-danger, #c4314b);
+  font-size: 12px;
+}
+
+/* Fullscreen button */
+.fullscreen-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  color: white;
+  cursor: pointer;
+  display: none; /* Hidden by default, shown when fullscreen available */
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.2s,
+    opacity 0.2s;
+  opacity: 0; /* Initially invisible, shown on hover */
+  z-index: 100;
+}
+
+.fullscreen-btn:hover {
+  background: rgba(0, 0, 0, 0.8);
+  opacity: 1;
+}
+
+.fullscreen-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fullscreen-btn .collapse-icon {
+  display: none;
+}
+
+.fullscreen-btn.available {
+  display: flex;
+}
+
+/* Show button on container hover */
+.threejs-container:hover .fullscreen-btn.available {
+  opacity: 0.7;
+}
+
+/* Always show button on touch devices */
+.threejs-container.touch-device .fullscreen-btn.available {
+  opacity: 0.7;
+}
+
+/* In fullscreen, canvas goes edge-to-edge; only the button respects safe area */
+.threejs-container.fullscreen {
+  padding: 0 !important;
+}
+
+/* Fullscreen mode: swap icons and remove border radius */
+.threejs-container.fullscreen .fullscreen-btn .expand-icon {
+  display: none;
+}
+
+.threejs-container.fullscreen .fullscreen-btn .collapse-icon {
+  display: block;
+}
+
+.threejs-container.fullscreen canvas {
+  border-radius: 0 !important;
+}

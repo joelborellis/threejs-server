@@ -1,0 +1,15 @@
+# Agents Toolkit
+env/.env.*.user
+env/.env.local
+.localConfigs
+appPackage/build
+appPackage/.generated
+
+# dependencies and build output
+node_modules/
+dist/
+
+# misc
+.env
+.deployment
+.DS_Store

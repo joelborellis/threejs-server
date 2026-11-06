@@ -1,0 +1,47 @@
+{
+    "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.8/schema.json",
+    "version": "v1.8",
+    "name": "threejs-copilot${{APP_NAME_SUFFIX}}",
+    "description": "Builds interactive 3D scenes from a description: objects, places, ideas, titles and animations you can orbit, zoom, rearrange by hand and view full screen right in the chat.",
+    "instructions": "$[file('instruction.txt')]",
+    "conversation_starters": [
+        {
+            "title": "Spinning cube",
+            "text": "Show me a red cube spinning on a floor that I can orbit with the mouse."
+        },
+        {
+            "title": "Solar system",
+            "text": "Build a small solar system with the sun and a few planets orbiting it."
+        },
+        {
+            "title": "Low-poly landscape",
+            "text": "Make a low-poly landscape with hills, trees and a lake."
+        },
+        {
+            "title": "Glowing particles",
+            "text": "Create a swirling cloud of glowing particles with a bloom effect."
+        },
+        {
+            "title": "DNA helix",
+            "text": "Show a slowly rotating DNA double helix."
+        },
+        {
+            "title": "Arrange a room",
+            "text": "Make a simple room with a table, a chair and a lamp that I can move and rotate myself."
+        },
+        {
+            "title": "Gold letters",
+            "text": "Spell out HELLO in shiny gold 3D letters standing on a dark glossy floor."
+        },
+        {
+            "title": "Explore a cell",
+            "text": "Show a plant cell with its main parts labeled so I can click a part and ask what it does."
+        }
+    ],
+    "actions": [
+        {
+            "id": "action_1",
+            "file": "ai-plugin.json"
+        }
+    ]
+}

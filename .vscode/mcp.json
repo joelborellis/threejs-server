@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "threejs": {
+      "type": "http",
+      "url": "https://r8pjg5cz-3001.use2.devtunnels.ms/mcp"
+    }
+  }
+}
