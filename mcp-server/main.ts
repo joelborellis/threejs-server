@@ -25,6 +25,11 @@ export async function startStreamableHTTPServer(
   const app = createMcpExpressApp({ host: "0.0.0.0" });
   app.use(cors());
 
+  // Health check for Container Apps probes and the deploy scripts.
+  app.get("/health", (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
   app.all("/mcp", async (req: Request, res: Response) => {
     const server = createServer();
     const transport = new NodeStreamableHTTPServerTransport({

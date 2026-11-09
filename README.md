@@ -14,6 +14,7 @@ server in a subfolder.
 | `env/.env.dev` | `MCP_SERVER_URL`: the dev tunnel URL the agent calls. Provision fills in the app IDs |
 | `m365agents.yml` | Agents Toolkit lifecycle (provision, publish) |
 | `.vscode/` | "Preview in Copilot" launch configs, and `mcp.json` for the toolkit |
+| `deploy/` | Azure Container Apps deployment: `first-run.ps1` creates the app once, `deploy.ps1` ships the current commit; `config.ps1` holds the resource names |
 
 Auth is **None** (anonymous), which Microsoft supports for development. Add Entra SSO before
 sharing it more widely; the Keepsong MCP server has a working example.
@@ -25,6 +26,7 @@ sharing it more widely; the Keepsong MCP server has a working example.
   with `devtunnel user login`
 - VS Code with Microsoft 365 Agents Toolkit 6.12 or later, signed in to a Microsoft 365 tenant with
   Copilot and custom app upload
+- Azure CLI, signed in with `az login`, only to deploy the server to Azure Container Apps (see below)
 
 ## Run it
 
@@ -68,6 +70,31 @@ the context updates the card sends in its model-context panel and logs the messa
 send. [mcp-server/test-input-orbitcontrols.json](mcp-server/test-input-orbitcontrols.json) is the
 plain orbit-only scene. To test through the tunnel, start basic-host with
 `SERVERS='["https://r8pjg5cz-3001.use2.devtunnels.ms/mcp"]'`.
+
+## Deploy to Azure (Container Apps)
+
+The server can run as the Azure Container App `threejs-mcp` instead of on the laptop behind the
+tunnel. The image is built in the cloud by `az acr build` from
+[mcp-server/Dockerfile](mcp-server/Dockerfile) (no local Docker), pushed to the `gtlcr` registry
+and pulled by the app's managed identity. Resource names live in
+[deploy/config.ps1](deploy/config.ps1): resource group `microsoft-agentways` in East US, with its
+own Log Analytics workspace and Consumption environment.
+
+```powershell
+pwsh deploy/first-run.ps1   # once: resource group, workspace, environment, app, AcrPull role
+pwsh deploy/deploy.ps1      # every ship: build <git sha>, update, wait for healthy, print rollback
+```
+
+Both scripts print the MCP URL,
+`https://threejs-mcp.<environment domain>.eastus.azurecontainerapps.io/mcp`, and `GET /health` on
+the same host returns `{"ok":true}`. The app runs exactly one replica (min and max 1): the server
+keeps the user's hand-made transforms in process memory, so a second replica or a scale-to-zero
+restart would lose them. Auth is still anonymous, as with the tunnel: anyone with the URL can call
+the tools.
+
+The agent still points at the tunnel. To switch it, set `MCP_SERVER_URL` in `env/.env.dev` and the
+url in `.vscode/mcp.json` to the Azure MCP URL and provision again; after that the tunnel is no
+longer needed.
 
 ## How the server was adapted for Copilot
 

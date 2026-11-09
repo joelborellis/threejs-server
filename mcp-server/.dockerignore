@@ -1,0 +1,6 @@
+node_modules
+dist
+*.png
+test-input*.json
+README.md
+.gitignore

@@ -137,7 +137,8 @@ Exposes two tools:
 - `show_threejs_scene` - Renders a 3D scene from JavaScript code
 - `learn_threejs` - Returns documentation and code examples for Three.js APIs
 
-Supports Streamable HTTP and stdio transports.
+Supports Streamable HTTP and stdio transports. Over HTTP, `GET /health` returns `{"ok":true}` for
+container health checks (see the [Dockerfile](Dockerfile)).
 
 ### App (`src/threejs-app.tsx`)
 
