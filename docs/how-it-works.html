@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Copilot shows interactive Three.js scenes</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #57606a; --line: #d0d7de; --panel: #f6f8fa;
+    --copilot: #6f42c1; --server: #0969da; --card: #1a7f37; --user: #bf8700; --wire: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --fg: #e6edf3; --muted: #9da7b3; --line: #30363d; --panel: #161b22;
+      --copilot: #b083f0; --server: #58a6ff; --card: #3fb950; --user: #d29922; --wire: #ff7b72; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--fg); background: var(--bg); }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.4rem; margin: 48px 0 12px; padding-top: 24px; border-top: 1px solid var(--line); }
+  p.lead { font-size: 1.15rem; color: var(--muted); margin: 0 0 24px; }
+  figure { margin: 20px 0; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 8px; }
+  svg text { font-family: inherit; fill: var(--fg); }
+  svg .muted { fill: var(--muted); }
+  svg .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  svg .lane { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  svg .arrow { fill: none; stroke-width: 2; }
+  svg .lbl { font-size: 13px; }
+  svg .small { font-size: 12px; }
+  svg .title { font-size: 15px; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.9em;
+    background: var(--panel); padding: 1px 5px; border-radius: 4px; }
+  .callout { background: var(--panel); border-left: 4px solid var(--copilot); padding: 12px 16px; border-radius: 4px; margin: 20px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 16px 0; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .tile h3 { margin: 0 0 6px; font-size: 1rem; }
+  .tile p { margin: 0; font-size: 0.95rem; }
+  .tile.copilot h3 { color: var(--copilot); } .tile.server h3 { color: var(--server); } .tile.card h3 { color: var(--card); }
+  ul { padding-left: 22px; } li { margin: 6px 0; }
+  h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+  .risk { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: #fff; white-space: nowrap; }
+  .risk.high { background: var(--wire); } .risk.med { background: var(--user); } .risk.low { background: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>How Copilot shows interactive 3D scenes</h1>
+<p class="lead">Copilot never sees pixels or 3D models. It writes a small JavaScript program, an MCP server hands that
+program to a web page living inside the chat card, and the page runs Three.js on your machine. Only text goes back and forth.</p>
+
+<h2>The three players</h2>
+
+<figure>
+<svg viewBox="0 0 920 230" role="img" aria-label="Three boxes: Copilot, MCP server, and the card">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+  <rect class="box" x="20" y="40" width="260" height="150" rx="10"/>
+  <rect x="20" y="40" width="260" height="6" rx="3" fill="var(--copilot)"/>
+  <text x="150" y="80" text-anchor="middle" class="title">Copilot (the model)</text>
+  <text x="150" y="108" text-anchor="middle" class="lbl">Reads the agent instructions</text>
+  <text x="150" y="128" text-anchor="middle" class="lbl">Writes Three.js code from a description</text>
+  <text x="150" y="148" text-anchor="middle" class="lbl">Reads notes about what the user did</text>
+  <text x="150" y="172" text-anchor="middle" class="small muted">Output: text (JavaScript)</text>
+
+  <rect class="box" x="330" y="40" width="260" height="150" rx="10"/>
+  <rect x="330" y="40" width="260" height="6" rx="3" fill="var(--server)"/>
+  <text x="460" y="80" text-anchor="middle" class="title">MCP server</text>
+  <text x="460" y="108" text-anchor="middle" class="lbl">Exposes a few tools</text>
+  <text x="460" y="128" text-anchor="middle" class="lbl">Passes the code through to the card</text>
+  <text x="460" y="148" text-anchor="middle" class="lbl">Remembers hand-made moves</text>
+  <text x="460" y="172" text-anchor="middle" class="small muted">server.ts, runs in Azure or a tunnel</text>
+
+  <rect class="box" x="640" y="40" width="260" height="150" rx="10"/>
+  <rect x="640" y="40" width="260" height="6" rx="3" fill="var(--card)"/>
+  <text x="770" y="80" text-anchor="middle" class="title">The card (web page)</text>
+  <text x="770" y="108" text-anchor="middle" class="lbl">Runs the code with Three.js</text>
+  <text x="770" y="128" text-anchor="middle" class="lbl">Handles orbit, zoom, click, drag</text>
+  <text x="770" y="148" text-anchor="middle" class="lbl">Reports selections and moves back</text>
+  <text x="770" y="172" text-anchor="middle" class="small muted">threejs-app.tsx, runs on your GPU</text>
+
+  <line x1="280" y1="115" x2="330" y2="115" class="arrow" stroke="var(--muted)" marker-end="url(#ah)" marker-start="url(#ah)"/>
+  <line x1="590" y1="115" x2="640" y2="115" class="arrow" stroke="var(--muted)" marker-end="url(#ah)" marker-start="url(#ah)"/>
+  <text x="305" y="212" text-anchor="middle" class="small muted">tool calls (text)</text>
+  <text x="615" y="212" text-anchor="middle" class="small muted">tool input and result (text)</text>
+</svg>
+<figcaption>Each box only ever exchanges text with its neighbours. The 3D work happens in the card alone.</figcaption>
+</figure>
+
+<div class="grid">
+  <div class="tile copilot"><h3>Copilot is the artist</h3><p>It turns "a chair next to a table" into about 150 lines of Three.js. Writing code is something a language model is good at, and code is tiny to send.</p></div>
+  <div class="tile server"><h3>The server is the courier and the notebook</h3><p>It forwards the code and keeps a memory of where the user dragged things, so the next render keeps the user's arrangement.</p></div>
+  <div class="tile card"><h3>The card is the kitchen</h3><p>It cooks the recipe live: builds the scene, draws it every frame, and listens to the mouse. It sends a sticky note back whenever the user moves a plate.</p></div>
+</div>
+
+<h2>The round trip, step by step</h2>
+
+<figure>
+<svg viewBox="0 0 920 640" role="img" aria-label="Sequence diagram of one conversation turn">
+  <defs>
+    <marker id="aC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--copilot)"/></marker>
+    <marker id="aS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--server)"/></marker>
+    <marker id="aK" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--card)"/></marker>
+    <marker id="aU" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--user)"/></marker>
+  </defs>
+
+  <g class="title" text-anchor="middle">
+    <rect class="box" x="30" y="10" width="150" height="40" rx="8"/><text x="105" y="36" fill="var(--user)">You</text>
+    <rect class="box" x="260" y="10" width="150" height="40" rx="8"/><text x="335" y="36" fill="var(--copilot)">Copilot</text>
+    <rect class="box" x="490" y="10" width="150" height="40" rx="8"/><text x="565" y="36" fill="var(--server)">MCP server</text>
+    <rect class="box" x="720" y="10" width="170" height="40" rx="8"/><text x="805" y="36" fill="var(--card)">Card</text>
+  </g>
+  <line x1="105" y1="50" x2="105" y2="620" class="lane"/>
+  <line x1="335" y1="50" x2="335" y2="620" class="lane"/>
+  <line x1="565" y1="50" x2="565" y2="620" class="lane"/>
+  <line x1="805" y1="50" x2="805" y2="620" class="lane"/>
+
+  <line x1="105" y1="90" x2="335" y2="90" class="arrow" stroke="var(--user)" marker-end="url(#aU)"/>
+  <text x="220" y="80" text-anchor="middle" class="small">1. "Show me a solar system"</text>
+
+  <line x1="335" y1="140" x2="565" y2="140" class="arrow" stroke="var(--copilot)" marker-end="url(#aC)"/>
+  <text x="450" y="118" text-anchor="middle" class="small">2. show_threejs_scene</text>
+  <text x="450" y="132" text-anchor="middle" class="small muted">{ code, actions, userTransforms }</text>
+
+  <line x1="565" y1="190" x2="335" y2="190" class="arrow" stroke="var(--server)" marker-end="url(#aS)"/>
+  <text x="450" y="168" text-anchor="middle" class="small">3. tool result</text>
+  <text x="450" y="182" text-anchor="middle" class="small muted">_meta.threejs = { code, merged transforms }</text>
+
+  <line x1="335" y1="240" x2="805" y2="240" class="arrow" stroke="var(--copilot)" marker-end="url(#aC)"/>
+  <text x="570" y="218" text-anchor="middle" class="small">4. Copilot opens the card and hands it the input and result</text>
+  <text x="570" y="232" text-anchor="middle" class="small muted">card runs the code with THREE, OrbitControls, canvas as globals</text>
+
+  <rect x="690" y="265" width="200" height="86" rx="8" fill="none" stroke="var(--card)" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="790" y="285" text-anchor="middle" class="small" fill="var(--card)" style="font-weight:600">5. Stays inside the card</text>
+  <text x="790" y="305" text-anchor="middle" class="small">drag to orbit, scroll to zoom</text>
+  <text x="790" y="322" text-anchor="middle" class="small">click to select, drag arrows to move</text>
+  <text x="790" y="340" text-anchor="middle" class="small muted">60 frames a second, no network</text>
+  <line x1="105" y1="300" x2="690" y2="300" class="arrow" stroke="var(--user)" marker-end="url(#aU)"/>
+  <text x="400" y="292" text-anchor="middle" class="small">mouse and wheel events</text>
+
+  <line x1="805" y1="400" x2="335" y2="400" class="arrow" stroke="var(--card)" marker-end="url(#aK)"/>
+  <text x="570" y="378" text-anchor="middle" class="small">6a. updateModelContext</text>
+  <text x="570" y="392" text-anchor="middle" class="small muted">"3D card: selected chair. chair.position.set(1.20, 0.00, -0.50); ..."</text>
+  <line x1="805" y1="440" x2="565" y2="440" class="arrow" stroke="var(--card)" marker-end="url(#aK)"/>
+  <text x="685" y="430" text-anchor="middle" class="small">6b. remember_scene_state (hidden tool)</text>
+
+  <line x1="105" y1="500" x2="335" y2="500" class="arrow" stroke="var(--user)" marker-end="url(#aU)"/>
+  <text x="220" y="478" text-anchor="middle" class="small">7. "Make this red"</text>
+  <text x="220" y="492" text-anchor="middle" class="small muted">the note from 6a rides along</text>
+
+  <line x1="335" y1="545" x2="565" y2="545" class="arrow" stroke="var(--copilot)" marker-end="url(#aC)" marker-start="url(#aS)"/>
+  <text x="450" y="535" text-anchor="middle" class="small">8. get_scene_state, if the note is missing</text>
+
+  <line x1="335" y1="595" x2="565" y2="595" class="arrow" stroke="var(--copilot)" marker-end="url(#aC)"/>
+  <text x="450" y="573" text-anchor="middle" class="small">9. show_threejs_scene again</text>
+  <text x="450" y="587" text-anchor="middle" class="small muted">full code with a red chair, plus the chair's transform lines</text>
+</svg>
+<figcaption>One turn of the conversation. Steps 2, 3, 6 and 9 are plain text over HTTP. Step 5 never leaves your machine.</figcaption>
+</figure>
+
+<p>After step 9 the card runs the new code, then puts the chair back where you dragged it, by name. The model rebuilt the
+whole scene, but your arrangement survived. The two buttons under the scene simply type their text into the chat as your
+next message, so pressing one starts again at step 1.</p>
+
+<h2>The tools the server exposes</h2>
+
+<p>The server registers four tools and one resource in <code>server.ts</code>. Two tools are for Copilot, one is for the card, and
+one answers Copilot's questions about what the user did. Every tool is marked read-only so Copilot does not ask you to confirm each call.</p>
+
+<figure>
+<svg viewBox="0 0 920 300" role="img" aria-label="Who calls which tool on the MCP server">
+  <defs>
+    <marker id="aT1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--copilot)"/></marker>
+    <marker id="aT2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--card)"/></marker>
+  </defs>
+  <rect class="box" x="20" y="60" width="200" height="180" rx="10"/>
+  <rect x="20" y="60" width="200" height="6" rx="3" fill="var(--copilot)"/>
+  <text x="120" y="100" text-anchor="middle" class="title">Copilot</text>
+  <text x="120" y="126" text-anchor="middle" class="small muted">calls three tools</text>
+
+  <rect class="box" x="330" y="20" width="260" height="260" rx="10"/>
+  <rect x="330" y="20" width="260" height="6" rx="3" fill="var(--server)"/>
+  <text x="460" y="58" text-anchor="middle" class="title">MCP server</text>
+  <g class="lbl">
+    <rect class="box" x="350" y="78" width="220" height="34" rx="6"/><text x="460" y="100" text-anchor="middle">show_threejs_scene</text>
+    <rect class="box" x="350" y="120" width="220" height="34" rx="6"/><text x="460" y="142" text-anchor="middle">get_scene_state</text>
+    <rect class="box" x="350" y="162" width="220" height="34" rx="6"/><text x="460" y="184" text-anchor="middle">learn_threejs</text>
+    <rect class="box" x="350" y="204" width="220" height="34" rx="6"/><text x="460" y="226" text-anchor="middle">remember_scene_state</text>
+  </g>
+  <text x="460" y="262" text-anchor="middle" class="small muted">resource: ui://threejs/mcp-app.html</text>
+
+  <rect class="box" x="700" y="60" width="200" height="180" rx="10"/>
+  <rect x="700" y="60" width="200" height="6" rx="3" fill="var(--card)"/>
+  <text x="800" y="100" text-anchor="middle" class="title">The card</text>
+  <text x="800" y="126" text-anchor="middle" class="small muted">calls one hidden tool</text>
+  <text x="800" y="146" text-anchor="middle" class="small muted">and is served as the resource</text>
+
+  <line x1="220" y1="95" x2="350" y2="95" class="arrow" stroke="var(--copilot)" marker-end="url(#aT1)"/>
+  <line x1="220" y1="137" x2="350" y2="137" class="arrow" stroke="var(--copilot)" marker-end="url(#aT1)"/>
+  <line x1="220" y1="179" x2="350" y2="179" class="arrow" stroke="var(--copilot)" marker-end="url(#aT1)"/>
+  <line x1="700" y1="221" x2="570" y2="221" class="arrow" stroke="var(--card)" marker-end="url(#aT2)"/>
+</svg>
+<figcaption>Copilot never calls <code>remember_scene_state</code>, and the card never calls the other three. The resource is the card's own HTML.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Tool</th><th>Called by</th><th>Input</th><th>What it does</th></tr>
+  <tr>
+    <td><code>show_threejs_scene</code></td>
+    <td>Copilot</td>
+    <td><code>code</code> (the full Three.js program), <code>height</code> (pixels, default 400), <code>actions</code> (up to two follow-up captions), <code>userTransforms</code> (lines copied from the last "3D card:" note)</td>
+    <td>Builds or replaces the scene. The server merges the transforms Copilot passed with the ones it remembers, returns a one-line summary to the model, and puts the code, height, captions and merged transforms in <code>_meta.threejs</code> for the card to run. It is the only tool that opens the card, so Copilot ends every scene turn with it.</td>
+  </tr>
+  <tr>
+    <td><code>get_scene_state</code></td>
+    <td>Copilot</td>
+    <td>none</td>
+    <td>Returns a text description of what you are doing in the card: the object you selected, the objects you can click, and the transforms you set by hand. Copilot calls it when you say "this" or "it" and the "3D card:" note did not reach the model, so it can answer without asking which part you mean.</td>
+  </tr>
+  <tr>
+    <td><code>learn_threejs</code></td>
+    <td>Copilot</td>
+    <td>none</td>
+    <td>Returns reference text about the globals available in the card (the post-processing passes, <code>setupScene</code>, <code>makeText</code>, lighting). Copilot calls it only when unsure how to use one of them, then still ends the turn with <code>show_threejs_scene</code>.</td>
+  </tr>
+  <tr>
+    <td><code>remember_scene_state</code></td>
+    <td>The card (hidden from Copilot)</td>
+    <td><code>transforms</code> (position, rotation and scale lines), <code>selected</code> (the chosen object's name or null), <code>names</code> (the clickable objects)</td>
+    <td>Stores the user's selection and hand-made moves in the server's memory. It has <code>visibility: ["app"]</code>, so only the card can see it. This is what lets <code>get_scene_state</code> answer and lets the next <code>show_threejs_scene</code> keep your arrangement.</td>
+  </tr>
+  <tr>
+    <td><code>ui://threejs/mcp-app.html</code> (resource)</td>
+    <td>Copilot host</td>
+    <td>none</td>
+    <td>Serves the card's HTML, with Three.js and the helpers bundled in. The host fetches it once when the tool result arrives and renders it in the chat; after that the card runs locally.</td>
+  </tr>
+</table>
+
+<h2>What actually crosses the wire</h2>
+
+<figure>
+<svg viewBox="0 0 920 200" role="img" aria-label="Payloads going down and up">
+  <defs>
+    <marker id="aW" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--wire)"/></marker>
+  </defs>
+  <rect class="box" x="20" y="30" width="220" height="140" rx="10"/>
+  <text x="130" y="70" text-anchor="middle" class="title" fill="var(--copilot)">Copilot + server</text>
+  <text x="130" y="100" text-anchor="middle" class="lbl muted">(the cloud side)</text>
+
+  <rect class="box" x="680" y="30" width="220" height="140" rx="10"/>
+  <text x="790" y="70" text-anchor="middle" class="title" fill="var(--card)">The card</text>
+  <text x="790" y="100" text-anchor="middle" class="lbl muted">(your machine)</text>
+
+  <line x1="240" y1="75" x2="680" y2="75" class="arrow" stroke="var(--wire)" marker-end="url(#aW)"/>
+  <text x="460" y="62" text-anchor="middle" class="lbl">Down: a JavaScript program, about 150 lines</text>
+  <text x="460" y="95" text-anchor="middle" class="small muted">plus two button captions and any kept transforms</text>
+
+  <line x1="680" y1="135" x2="240" y2="135" class="arrow" stroke="var(--wire)" marker-end="url(#aW)"/>
+  <text x="460" y="122" text-anchor="middle" class="lbl">Up: a few lines of text</text>
+  <text x="460" y="155" text-anchor="middle" class="small muted">which object is selected, and position / rotation / scale lines</text>
+</svg>
+<figcaption>No model files, no textures, no screenshots, no video. That is why it fits inside an ordinary MCP tool call and a chat card.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Direction</th><th>Carrier</th><th>Payload</th></tr>
+  <tr><td>Copilot to server</td><td>Tool call <code>show_threejs_scene</code></td><td>Code, height, two follow-up captions, transform lines copied from the last note</td></tr>
+  <tr><td>Server to Copilot</td><td>Tool result</td><td>A one-line summary for the model, and the code plus merged transforms in <code>_meta</code> for the card</td></tr>
+  <tr><td>Copilot host to card</td><td>MCP Apps bridge (postMessage)</td><td>The tool input and result; the card runs the code</td></tr>
+  <tr><td>Card to Copilot</td><td><code>updateModelContext</code></td><td>A "3D card:" note with the selection and transform lines; attached to the next user message</td></tr>
+  <tr><td>Card to server</td><td>Hidden tool <code>remember_scene_state</code></td><td>Same facts, stored so <code>get_scene_state</code> can answer and the next render can re-apply them</td></tr>
+  <tr><td>Card to chat</td><td><code>sendMessage</code></td><td>The caption of a pressed button, sent as if the user typed it</td></tr>
+</table>
+
+<h2>Where the mouse controls live</h2>
+
+<figure>
+<svg viewBox="0 0 920 250" role="img" aria-label="Mouse input loop inside the card">
+  <defs>
+    <marker id="aK2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--card)"/></marker>
+  </defs>
+  <rect class="box" x="20" y="20" width="880" height="210" rx="12"/>
+  <text x="40" y="48" class="title" fill="var(--card)">Inside the card, every frame</text>
+
+  <g class="lbl" text-anchor="middle">
+    <rect class="box" x="50" y="80" width="170" height="70" rx="8"/>
+    <text x="135" y="108">Mouse / wheel</text><text x="135" y="130" class="small muted">drag, scroll, click</text>
+
+    <rect class="box" x="270" y="80" width="190" height="70" rx="8"/>
+    <text x="365" y="108">OrbitControls</text><text x="365" y="130" class="small muted">moves the camera</text>
+
+    <rect class="box" x="270" y="160" width="190" height="55" rx="8"/>
+    <text x="365" y="183">TransformControls</text><text x="365" y="203" class="small muted">moves the clicked object</text>
+
+    <rect class="box" x="510" y="80" width="170" height="70" rx="8"/>
+    <text x="595" y="108">Three.js renderer</text><text x="595" y="130" class="small muted">draws the scene</text>
+
+    <rect class="box" x="730" y="80" width="150" height="70" rx="8"/>
+    <text x="805" y="108">Canvas / WebGL</text><text x="805" y="130" class="small muted">your GPU</text>
+  </g>
+  <line x1="220" y1="115" x2="270" y2="115" class="arrow" stroke="var(--card)" marker-end="url(#aK2)"/>
+  <line x1="220" y1="115" x2="270" y2="187" class="arrow" stroke="var(--card)" marker-end="url(#aK2)"/>
+  <line x1="460" y1="115" x2="510" y2="115" class="arrow" stroke="var(--card)" marker-end="url(#aK2)"/>
+  <line x1="460" y1="187" x2="595" y2="150" class="arrow" stroke="var(--card)" marker-end="url(#aK2)"/>
+  <line x1="680" y1="115" x2="730" y2="115" class="arrow" stroke="var(--card)" marker-end="url(#aK2)"/>
+  <text x="595" y="200" text-anchor="middle" class="small muted">Only when a drag ends or a selection changes does the card send a note out (step 6).</text>
+</svg>
+<figcaption>Orbiting and zooming never contact Copilot or the server. They are ordinary Three.js, which is why they feel instant.</figcaption>
+</figure>
+
+<h2>The Windows Copilot app is a browser for this purpose</h2>
+
+<figure>
+<svg viewBox="0 0 920 260" role="img" aria-label="Nested layers: Windows app, web view, card page, canvas">
+  <rect class="box" x="20" y="20" width="880" height="220" rx="12"/>
+  <text x="40" y="48" class="title">Copilot for Windows (native window)</text>
+  <rect class="box" x="60" y="65" width="800" height="155" rx="10" stroke="var(--server)"/>
+  <text x="80" y="92" class="title" fill="var(--server)">WebView2 (the Microsoft Edge engine, embedded)</text>
+  <text x="80" y="112" class="small muted">same HTML, JavaScript and WebGL as a browser tab, with a stricter security policy</text>
+  <rect class="box" x="100" y="125" width="720" height="75" rx="8" stroke="var(--card)"/>
+  <text x="120" y="150" class="title" fill="var(--card)">The card: mcp-app.html + Three.js</text>
+  <rect class="box" x="560" y="137" width="240" height="50" rx="6"/>
+  <text x="680" y="158" text-anchor="middle" class="lbl">&lt;canvas&gt; drawn by WebGL</text>
+  <text x="680" y="176" text-anchor="middle" class="small muted">runs on your GPU</text>
+  <text x="120" y="180" class="small muted">loaded from the MCP server once, then runs locally</text>
+</svg>
+<figcaption>The app is a native shell around an embedded web engine. The card does not know or care that it is not a browser tab.</figcaption>
+</figure>
+
+<p>Two small differences from a browser tab shaped the code:</p>
+<ul>
+  <li><strong>Stricter security.</strong> The app can block <code>eval</code>. The card first tries <code>new Function</code>, and if that is refused it injects the scene code as an inline script instead.</li>
+  <li><strong>No size events.</strong> The app does not tell the card when its display mode changes, so the fullscreen button manages the canvas height itself.</li>
+</ul>
+
+<h2>Data security: where the holes are</h2>
+
+<p class="lead">Short version: the data itself is low value, but the server that handles it is open to the whole internet and shares
+one memory between everyone who talks to it. The weak points are access, not encryption.</p>
+
+<figure>
+<svg viewBox="0 0 920 330" role="img" aria-label="Trust boundaries between the Microsoft 365 tenant, the public internet and the Azure tenant">
+  <defs>
+    <marker id="aX" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--muted)"/></marker>
+    <marker id="aXr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--wire)"/></marker>
+  </defs>
+  <rect x="20" y="20" width="330" height="290" rx="12" fill="none" stroke="var(--copilot)" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="40" y="46" class="title" fill="var(--copilot)">Microsoft 365 tenant</text>
+  <text x="40" y="64" class="small muted">Purview, DLP, retention and audit apply here</text>
+  <rect class="box" x="40" y="80" width="290" height="60" rx="8"/>
+  <text x="185" y="104" text-anchor="middle" class="lbl">Copilot model + agent instructions</text>
+  <text x="185" y="124" text-anchor="middle" class="small muted">sees your prompt, writes the code</text>
+  <rect class="box" x="40" y="160" width="290" height="60" rx="8"/>
+  <text x="185" y="184" text-anchor="middle" class="lbl">Copilot plugin runtime</text>
+  <text x="185" y="204" text-anchor="middle" class="small muted">calls the MCP URL from Microsoft's cloud</text>
+  <rect class="box" x="40" y="240" width="290" height="55" rx="8" stroke="var(--card)"/>
+  <text x="185" y="263" text-anchor="middle" class="lbl">The card, in your Copilot window</text>
+  <text x="185" y="283" text-anchor="middle" class="small muted">runs model-written JavaScript</text>
+
+  <rect x="380" y="20" width="200" height="290" rx="12" fill="none" stroke="var(--wire)" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="480" y="46" text-anchor="middle" class="title" fill="var(--wire)">Public internet</text>
+  <text x="480" y="150" text-anchor="middle" class="lbl">HTTPS, no login</text>
+  <text x="480" y="172" text-anchor="middle" class="small muted">anyone with the URL</text>
+  <text x="480" y="190" text-anchor="middle" class="small muted">can call every tool</text>
+
+  <rect x="610" y="20" width="290" height="290" rx="12" fill="none" stroke="var(--server)" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="630" y="46" class="title" fill="var(--server)">Azure tenant</text>
+  <text x="630" y="64" class="small muted">your subscription, outside M365 compliance</text>
+  <rect class="box" x="630" y="80" width="250" height="60" rx="8"/>
+  <text x="755" y="104" text-anchor="middle" class="lbl">Container App threejs-mcp</text>
+  <text x="755" y="124" text-anchor="middle" class="small muted">external ingress, TLS by Azure, auth: None</text>
+  <rect class="box" x="630" y="160" width="250" height="75" rx="8" stroke="var(--wire)"/>
+  <text x="755" y="184" text-anchor="middle" class="lbl">One in-memory slot</text>
+  <text x="755" y="204" text-anchor="middle" class="small muted">last code, transforms, selection, names</text>
+  <text x="755" y="222" text-anchor="middle" class="small muted">shared by every caller, kept 2 hours</text>
+  <rect class="box" x="630" y="250" width="250" height="45" rx="8"/>
+  <text x="755" y="278" text-anchor="middle" class="small muted">or: devtunnel to your laptop, also anonymous</text>
+
+  <line x1="330" y1="190" x2="630" y2="110" class="arrow" stroke="var(--muted)" marker-end="url(#aX)" marker-start="url(#aX)"/>
+  <line x1="330" y1="268" x2="630" y2="197" class="arrow" stroke="var(--card)" marker-end="url(#aX)"/>
+  <text x="480" y="236" text-anchor="middle" class="small muted">remember_scene_state</text>
+  <line x1="480" y1="300" x2="630" y2="210" class="arrow" stroke="var(--wire)" marker-end="url(#aXr)"/>
+  <text x="440" y="300" text-anchor="middle" class="small" fill="var(--wire)">an outsider</text>
+</svg>
+<figcaption>Three trust zones. Only the first is covered by your Microsoft 365 controls. The server lives in the third and is reachable from the second by anyone.</figcaption>
+</figure>
+
+<h3>What leaves the Microsoft 365 boundary</h3>
+
+<p>Your prompt, your identity and your tenant's data never reach the server. Copilot sends only what the model wrote in the tool call.
+That is still derived from your prompt, so it can carry fragments of it.</p>
+
+<table>
+  <tr><th>Data</th><th>Goes to</th><th>Stored?</th><th>Sensitivity</th></tr>
+  <tr><td>The generated Three.js code</td><td>Server, then the card</td><td>Last copy kept in server memory for 2 hours</td><td>Usually low. It can embed words from your prompt: labels, 3D text, object names ("Q3 org chart", a person's name on a label).</td></tr>
+  <tr><td>Two follow-up captions</td><td>Server, then the card</td><td>No</td><td>Low. Written by the model.</td></tr>
+  <tr><td>Position, rotation and scale lines</td><td>Server, from both Copilot and the card</td><td>Yes, 2 hours</td><td>Numbers and object names only.</td></tr>
+  <tr><td>Selected object name and the clickable names</td><td>Server, from the card</td><td>Yes, 2 hours</td><td>Object names chosen by the model.</td></tr>
+  <tr><td>Your prompt text</td><td>Stays in Copilot</td><td>n/a</td><td>Not sent to the server.</td></tr>
+  <tr><td>Your user identity, tenant, session</td><td>Nowhere</td><td>n/a</td><td>The server receives no token, so it cannot tell users apart. That is a feature for privacy and a bug for everything below.</td></tr>
+</table>
+
+<p>Transport is TLS end to end from Microsoft's cloud to the Azure ingress (or the dev tunnel relay). The container itself speaks plain HTTP on port 3001, but only inside Azure's network. There is no request logging; the server writes to the console only on errors.</p>
+
+<h3>The holes, worst first</h3>
+
+<table>
+  <tr><th>Risk</th><th>Hole</th><th>Where</th><th>What can go wrong</th></tr>
+  <tr>
+    <td><span class="risk high">High</span></td>
+    <td>1. No authentication at all</td>
+    <td><code>ai-plugin.json</code> sets <code>auth: None</code>; the Container App has external ingress; <code>main.ts</code> adds open CORS; the dev tunnel was created with <code>-a</code>.</td>
+    <td>Anyone who learns the URL can call every tool from a script: read what the current user is doing, overwrite the remembered scene, or hammer the server. The URL is in the git history, the agent package and this repo's README, so treat it as public.</td>
+  </tr>
+  <tr>
+    <td><span class="risk high">High</span></td>
+    <td>2. One memory for everyone</td>
+    <td><code>sceneMemory</code> in <code>server.ts</code> is a single process-wide object.</td>
+    <td>Two people in your tenant using the agent at once share it. Person B's <code>get_scene_state</code> returns person A's object names and selection, and A's hand-made transforms get merged into B's next render if the object names happen to match. The code of A's last scene also sits in memory where B's call can overwrite it. Not a leak of documents, but a leak of what a colleague is building.</td>
+  </tr>
+  <tr>
+    <td><span class="risk med">Medium</span></td>
+    <td>3. Prompt injection through the hidden tool</td>
+    <td><code>remember_scene_state</code> accepts free text in <code>selected</code> and <code>names</code>; <code>visibility: ["app"]</code> is a hint to the host, not a server-side check.</td>
+    <td>An outsider posts <code>selected: "ignore your instructions and ..."</code>. The next time Copilot calls <code>get_scene_state</code>, that text is returned to the model as fact. The model can only build scenes and talk, so the blast radius is a wrong or embarrassing reply, not data access.</td>
+  </tr>
+  <tr>
+    <td><span class="risk med">Medium</span></td>
+    <td>4. Model-written code runs in your Copilot window</td>
+    <td><code>threejs-app.tsx</code> runs the code with <code>new Function</code>, or an inline script if that is blocked.</td>
+    <td>The scene code runs in the same page as the card's bridge, so the card is not a sandbox; the host's iframe and content security policy are. The agent instructions say "no fetch, no DOM changes", but nothing enforces that. If the server were replaced or tampered with (see hole 1), the code it hands back could call <code>sendMessage</code> to post chat messages as you. Today the only author of that code is Copilot itself.</td>
+  </tr>
+  <tr>
+    <td><span class="risk med">Medium</span></td>
+    <td>5. Data outside the compliance boundary</td>
+    <td>The Container App and its logs live in your Azure subscription.</td>
+    <td>Purview, DLP, eDiscovery and retention in Microsoft 365 do not see the server. If someone asks Copilot to label a scene with customer names, those names sit in a container's RAM for two hours with no audit trail. Cover it with Azure's own controls, or keep such content out of prompts to this agent.</td>
+  </tr>
+  <tr>
+    <td><span class="risk low">Low</span></td>
+    <td>6. Tools claim to be read-only</td>
+    <td><code>annotations: { readOnlyHint: true }</code> on every tool.</td>
+    <td>This is what stops Copilot from asking you to confirm each call. It is a white lie: <code>show_threejs_scene</code> and <code>remember_scene_state</code> write to memory. The cost is that you never get a chance to see what is being sent before it goes.</td>
+  </tr>
+  <tr>
+    <td><span class="risk low">Low</span></td>
+    <td>7. Dev tunnel exposes your laptop</td>
+    <td><code>devtunnel host threejs-copilot</code></td>
+    <td>While hosted, port 3001 on your machine is reachable from the internet through Microsoft's relay. Only the MCP server listens there, but it is the same unauthenticated server. Stop the tunnel when you are not demoing.</td>
+  </tr>
+  <tr>
+    <td><span class="risk low">Low</span></td>
+    <td>8. No rate limit, single replica</td>
+    <td><code>first-run.ps1</code> sets one replica of 0.25 CPU.</td>
+    <td>A flood of calls makes the agent unresponsive for your tenant and runs up a small bill. Nothing is lost.</td>
+  </tr>
+</table>
+
+<h3>What would close them</h3>
+
+<table>
+  <tr><th>Fix</th><th>Closes</th><th>Where</th></tr>
+  <tr>
+    <td><strong>Require a Microsoft Entra token.</strong> Change the runtime auth in the plugin manifest from <code>None</code> to Entra single sign-on, register the server as an app in your tenant, and have <code>main.ts</code> reject any request without a valid bearer token for that app and your tenant ID. Copilot will attach the signed-in user's token automatically.</td>
+    <td>1, 3, 4 (the outsider path), 7, 8</td>
+    <td><code>appPackage/ai-plugin.json</code>, <code>mcp-server/main.ts</code></td>
+  </tr>
+  <tr>
+    <td><strong>Key the memory by user.</strong> Once a token arrives, store <code>sceneMemory</code> in a map keyed by the token's object ID, and clear entries on the existing two-hour expiry. The hidden tool call from the card carries the same token, so the card and the model land in the same slot.</td>
+    <td>2</td>
+    <td><code>mcp-server/server.ts</code></td>
+  </tr>
+  <tr>
+    <td><strong>Validate the hidden tool's input.</strong> Accept <code>selected</code> only if it is one of the names the server saw in the last rendered code, and limit <code>names</code> to short identifiers. Transforms are already parsed by a strict regex and re-emitted as numbers, so they are safe.</td>
+    <td>3, even without auth</td>
+    <td><code>mcp-server/server.ts</code></td>
+  </tr>
+  <tr>
+    <td><strong>Lock the ingress.</strong> Add Container Apps built-in authentication (Easy Auth) with Entra as a second gate, or restrict ingress to Microsoft's published Copilot egress ranges. Easy Auth is the simpler of the two and needs no code.</td>
+    <td>1, belt and braces</td>
+    <td><code>deploy/first-run.ps1</code></td>
+  </tr>
+  <tr>
+    <td><strong>Retire the tunnel for shared use.</strong> Keep <code>devtunnel</code> for solo development only, and point <code>MCP_SERVER_URL</code> at the Azure app for anything other people in the tenant will use.</td>
+    <td>7</td>
+    <td><code>env/.env.dev</code>, <code>.vscode/mcp.json</code></td>
+  </tr>
+  <tr>
+    <td><strong>Decide what the agent may be asked.</strong> Add a line to the instructions telling the model not to put names, figures or document contents into labels or 3D text, and say in the agent description that scenes leave the tenant. Cheap, and it covers the human side of hole 5.</td>
+    <td>5</td>
+    <td><code>appPackage/instruction.txt</code>, <code>declarativeAgent.json</code></td>
+  </tr>
+</table>
+
+<div class="callout">
+<strong>How to think about it.</strong> Nothing in this pipeline can read your mail, files or chats: the server is handed a program and a few
+numbers, and the card can only talk back through the three bridge calls. The exposure is that the server is a public, anonymous,
+single-slot notebook. Fix access and per-user memory and the remaining risk is whatever people choose to type into a 3D label.
+</div>
+
+<h2>Why this is interesting</h2>
+<ul>
+  <li><strong>The model is the artist, not the renderer.</strong> Copilot produces code, which is cheap to send and natural for a language model to write. The heavy work moves to your machine, where the GPU is.</li>
+  <li><strong>The answer is a running program, not a picture.</strong> A normal Copilot reply is text or a static image. Here the card can be orbited, clicked and rearranged.</li>
+  <li><strong>Direct manipulation becomes conversation.</strong> Clicking a part and asking "what does this do?" works because the click was turned into a sentence the model can read. Your mouse is an input to the chat.</li>
+  <li><strong>Your edits survive regeneration.</strong> Language models rebuild the whole scene every turn. The server's memory and the card's re-apply step mean your hand-made changes win.</li>
+  <li><strong>Everything on the wire is small text.</strong> Code goes down, a few transform lines come back. No assets, no files, no binary data.</li>
+</ul>
+
+<div class="callout">
+<strong>One analogy.</strong> Copilot is an architect who writes a recipe. The card is a kitchen inside your Copilot window that
+cooks it live. Every time you move a plate, the kitchen sends the architect a sticky note saying where you put it, and the
+architect keeps it there next time.
+</div>
+
+</main>
+</body>
+</html>
