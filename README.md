@@ -164,6 +164,17 @@ can talk back to Copilot:
 - **`makeText("HELLO", { size: 1, color: 0xffc83d })`** returns a mesh of extruded 3D text from a
   bundled typeface (Helvetiker regular and bold, about 130 KB). `TextGeometry` and `fonts` are also
   available.
+- **`await loadImage("Nino Farina", { crop: "circle" })`** returns a `THREE.CanvasTexture` of a real
+  picture, or `null`. Scene code can't load images itself (the card's iframe runs under the host's
+  Content Security Policy, and most sites don't allow cross-origin texture use), so the card calls
+  the hidden `fetch_image` tool and the server finds and fetches the picture: a name becomes the lead
+  image of its English Wikipedia article (REST summary endpoint), an https URL is fetched directly or
+  through the page's `og:image`. Only public https hosts, images up to 1.5 MB, 10 s timeout. The
+  bytes come back base64 in `structuredContent` and the card decodes them with `createImageBitmap`,
+  which no policy restricts; each picture is its own call, so nothing big rides in the scene's tool
+  result (Cowork caps that at 64 KiB). Decoded pictures are cached in the card across re-runs.
+  `texture.userData` carries `source`, `page` and `credit` for attribution. The agent is told to use
+  it for photos, headshots and posters, with a plain fallback mesh when it returns null.
 
 The headless test in the scratchpad (`make-host.mjs` + `run-tests.ps1`) drives the built card in
 Edge under a strict and a permissive CSP and checks all of the above: labels, views, playback,

@@ -62,6 +62,7 @@ const THREEJS_DOCUMENTATION = `# Three.js view Documentation
 - \`clock\` - A pausable clock for motion: \`clock.getElapsedTime()\` / \`clock.getDelta()\` in seconds. The card shows play / pause / speed buttons when a scene uses it (see below)
 - \`applyStudioLighting\` - Image-based reflections and tone mapping in one call (see below)
 - \`makeText\`, \`TextGeometry\`, \`fonts\` - 3D text from bundled typefaces (see below)
+- \`loadImage\` - A real photo as a texture, found by name or URL through the server (see below)
 - \`TransformControls\` - The raw move/rotate/scale handle, for custom setups
 - \`EffectComposer\`, \`RenderPass\`, \`UnrealBloomPass\` - Post-processing effects
 
@@ -159,6 +160,29 @@ title.position.y = 1.5;
 scene.add(title);
 \`\`\`
 For custom geometry use \`new TextGeometry("Hi", { font: fonts.bold, size: 1, depth: 0.2 })\`.
+
+## Photos
+\`await loadImage(subject, options)\` returns a \`THREE.Texture\` of a real picture, or \`null\`
+when none is found (so always handle null). The subject is a name, looked up as the lead image of
+its English Wikipedia article (\`"Nino Farina"\`, \`"Eiffel Tower"\`), or an https URL of an image or
+of a web page (its og:image is used). The card fetches it through the server; scene code never
+loads files itself. Options: \`crop\`: \`"none"\` (default), \`"square"\` (center crop) or \`"circle"\`
+(center crop with a transparent outside, for portrait discs). The texture's \`userData\` has
+\`source\`, \`page\` and \`credit\` for attribution; \`texture.image\` is a canvas with \`width\` and
+\`height\`. Pictures stay cached in the card, so a resize doesn't fetch again.
+\`\`\`javascript
+const photo = await loadImage("Nino Farina", { crop: "circle" });
+const portrait = new THREE.Mesh(
+  new THREE.CircleGeometry(0.4, 48),
+  photo
+    ? new THREE.MeshBasicMaterial({ map: photo, transparent: true })
+    : new THREE.MeshStandardMaterial({ color: 0x8899aa }) // fallback when no photo
+);
+portrait.position.set(0, 2.2, 0.01);
+scene.add(portrait);
+\`\`\`
+Each picture is one round trip, so keep it to a handful per scene. Pictures from Wikipedia carry
+free licenses; a label with \`userData.credit\` is a fair way to credit them.
 
 ## Example: Objects the user can click, move, rotate and scale
 OrbitControls only moves the camera. \`setupScene\` registers named objects with the card:
@@ -404,6 +428,207 @@ function mergeTransforms(code: string, fromModel: string | undefined): string | 
 }
 
 // =============================================================================
+// Photos for the card
+// =============================================================================
+// Scene code can't load pictures itself: the card's iframe runs under the
+// host's content security policy, and most sites don't allow cross-origin
+// texture use anyway. So the card's `loadImage` helper asks the hidden
+// fetch_image tool, and the server finds and fetches the picture. A name is
+// looked up on Wikipedia (the article's lead image); an https URL is fetched
+// directly, or through its og:image tag when it points at a web page. The
+// bytes go back base64-encoded and the card decodes them in memory.
+
+const IMAGE_MAX_BYTES = 1_500_000;
+const IMAGE_PAGE_MAX_BYTES = 512_000;
+const IMAGE_TIMEOUT_MS = 10_000;
+const IMAGE_USER_AGENT =
+  "threejs-scene-builder/1.0 (MCP server; fetches pictures for a 3D card)";
+const IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+type FetchedImage = {
+  mimeType: string;
+  /** Base64-encoded image bytes. */
+  data: string;
+  bytes: number;
+  /** The image URL that was fetched. */
+  source: string;
+  /** The page the image came from, for attribution. */
+  page?: string;
+  /** A short credit line, e.g. "Wikipedia: Giuseppe Farina". */
+  credit?: string;
+};
+
+type ImageLookup =
+  | { found: true; image: FetchedImage }
+  | { found: false; error: string };
+
+/** Accepts only public https URLs, so the server can't be pointed at itself or the network it runs in. */
+function publicHttpsUrl(raw: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  const host = url.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".localhost") ||
+    !host.includes(".") ||
+    host.startsWith("[") ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(host)
+  ) {
+    return null;
+  }
+  return url;
+}
+
+function fetchWithTimeout(url: string | URL, accept: string): Promise<Response> {
+  return fetch(url, {
+    headers: { "user-agent": IMAGE_USER_AGENT, accept },
+    redirect: "follow",
+    signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+  });
+}
+
+/** Reads a response body up to a byte limit; null when it's larger. */
+async function readBounded(res: Response, limit: number): Promise<Buffer | null> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > limit) return null;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = res.body?.getReader();
+  if (!reader) return Buffer.from(await res.arrayBuffer());
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** The og:image of an HTML page, resolved against the page URL. */
+function extractOgImage(html: string, page: URL): URL | null {
+  const metas = html.match(/<meta\s[^>]*>/gi) ?? [];
+  for (const meta of metas) {
+    if (!/(?:property|name)\s*=\s*["'](?:og:image(?::secure_url)?|twitter:image)["']/i.test(meta)) continue;
+    const content = meta
+      .match(/content\s*=\s*["']([^"']+)["']/i)?.[1]
+      ?.replace(/&amp;/g, "&")
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"');
+    if (!content) continue;
+    try {
+      const url = publicHttpsUrl(new URL(content.trim(), page).href);
+      if (url) return url;
+    } catch {
+      // not a URL: try the next tag
+    }
+  }
+  return null;
+}
+
+/** Fetches an image URL, or the og:image of a page URL. */
+async function fetchImage(url: URL, depth = 0): Promise<ImageLookup> {
+  const res = await fetchWithTimeout(url, "image/*,text/html;q=0.5");
+  if (!res.ok) {
+    return { found: false, error: `${url.hostname} answered ${res.status}` };
+  }
+  const finalUrl = publicHttpsUrl(res.url || url.href);
+  if (!finalUrl) return { found: false, error: "The URL redirected somewhere that isn't public https" };
+  const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (type.startsWith("text/html")) {
+    if (depth > 0) return { found: false, error: "The page's og:image is another page" };
+    const body = await readBounded(res, IMAGE_PAGE_MAX_BYTES);
+    const ogImage = body && extractOgImage(body.toString("utf-8"), finalUrl);
+    if (!ogImage) return { found: false, error: `${finalUrl.hostname} has no og:image tag to use` };
+    const result = await fetchImage(ogImage, depth + 1);
+    return result.found
+      ? { found: true, image: { ...result.image, page: finalUrl.href, credit: finalUrl.hostname } }
+      : result;
+  }
+  if (!IMAGE_TYPES.has(type)) {
+    return { found: false, error: `${finalUrl.hostname} returned ${type || "no content type"}, not an image` };
+  }
+  const body = await readBounded(res, IMAGE_MAX_BYTES);
+  if (!body) return { found: false, error: `The image is larger than ${Math.round(IMAGE_MAX_BYTES / 1000)} KB` };
+  return {
+    found: true,
+    image: {
+      mimeType: type,
+      data: body.toString("base64"),
+      bytes: body.byteLength,
+      source: finalUrl.href,
+      credit: finalUrl.hostname,
+    },
+  };
+}
+
+type WikipediaSummary = {
+  type?: string;
+  title?: string;
+  thumbnail?: { source?: string; width?: number; height?: number };
+  content_urls?: { desktop?: { page?: string } };
+};
+
+/** The lead image of the English Wikipedia article for a name, at thumbnail size. */
+async function fetchWikipediaImage(name: string): Promise<ImageLookup> {
+  const title = encodeURIComponent(name.trim().replace(/\s+/g, "_"));
+  const res = await fetchWithTimeout(
+    `https://en.wikipedia.org/api/rest_v1/page/summary/${title}?redirect=true`,
+    "application/json",
+  );
+  if (res.status === 404) return { found: false, error: `Wikipedia has no article called "${name}"` };
+  if (!res.ok) return { found: false, error: `Wikipedia answered ${res.status}` };
+  const summary = (await res.json()) as WikipediaSummary;
+  if (summary.type === "disambiguation") {
+    return { found: false, error: `"${name}" is ambiguous on Wikipedia; use the full article title` };
+  }
+  const thumb = summary.thumbnail?.source && publicHttpsUrl(summary.thumbnail.source);
+  if (!thumb) return { found: false, error: `The Wikipedia article "${summary.title ?? name}" has no lead image` };
+  thumb.search = ""; // drop the API's tracking parameters
+  const result = await fetchImage(thumb);
+  return result.found
+    ? {
+        found: true,
+        image: {
+          ...result.image,
+          page: summary.content_urls?.desktop?.page,
+          credit: `Wikipedia: ${summary.title ?? name}`,
+        },
+      }
+    : result;
+}
+
+async function lookupImage(name: string | undefined, url: string | undefined): Promise<ImageLookup> {
+  try {
+    if (url?.trim()) {
+      const parsed = publicHttpsUrl(url.trim());
+      if (!parsed) return { found: false, error: "Only public https URLs can be fetched" };
+      return await fetchImage(parsed);
+    }
+    if (name?.trim()) return await fetchWikipediaImage(name);
+    return { found: false, error: "Pass a name or a URL" };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { found: false, error: `Couldn't fetch the image: ${msg}` };
+  }
+}
+
+// =============================================================================
 // Server Setup
 // =============================================================================
 
@@ -424,7 +649,10 @@ export function createServer(): McpServer {
     {
       title: "Show Three.js Scene",
       description:
-        "Use this when the user wants to see, build or change a 3D scene, model, animation or visualization. Runs the JavaScript in `code` in an interactive card with these globals: THREE (r181), OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, setupScene, applyStudioLighting, makeText, TextGeometry, fonts, clock, canvas, width, height. Write complete, self-contained code: new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }), renderer.setSize(width, height), applyStudioLighting(scene, renderer), a light, OrbitControls with enableDamping, a requestAnimationFrame loop using clock.getElapsedTime() for motion, and setupScene({ scene, camera, renderer, controls, objects: { name: object }, labels: { name: \"Caption\" } }) so the user can click, label and move the named objects. makeText(\"Hi\") makes 3D text. Never use import, require, fetch or external files. To change a scene, resend the full code. Copy any \"3D card:\" note lines into `userTransforms`. Pass two follow-up ideas in `actions`.",
+        // Copilot ignores description text beyond 1,024 characters, and screens
+        // every new or changed tool definition at runtime, so keep this short
+        // and plain. Details live in learn_threejs and the agent instructions.
+        "Use this to show, build or change a 3D scene, model or animation. Runs the JavaScript in `code` in an interactive card. Globals: THREE (r181), OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, setupScene, applyStudioLighting, makeText, TextGeometry, fonts, loadImage, clock, canvas, width, height. Write complete code: new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }), renderer.setSize(width, height), applyStudioLighting(scene, renderer), a light, OrbitControls with enableDamping, a requestAnimationFrame loop using clock.getElapsedTime() for motion, and setupScene({ scene, camera, renderer, controls, objects: { name: object }, labels: { name: \"Caption\" } }) so the user can click, label and move them. makeText(\"Hi\") makes 3D text; await loadImage(\"name or https URL\") gives a picture texture or null. Never use import, require, fetch or external files. To change a scene, resend the full code. Copy any \"3D card:\" note lines into `userTransforms`. Pass two follow-up ideas in `actions`.",
       inputSchema: z.object({
         code: z
           .string()
@@ -509,6 +737,62 @@ export function createServer(): McpServer {
       rememberTransforms(transforms);
       rememberSelection(selected, names);
       return { content: [{ type: "text", text: "ok" }] };
+    },
+  );
+
+  // Hidden tool: the card's loadImage helper asks for a picture here. Each
+  // picture is its own call, so the bytes never ride in the scene's tool
+  // result (hosts cap what they inline into the card).
+  registerAppTool(
+    server,
+    "fetch_image",
+    {
+      title: "Fetch Image",
+      description:
+        "Called by the 3D card, not the model: fetches a picture for the card's loadImage helper, by subject name (the lead image of its Wikipedia article) or by https URL of an image or web page, and returns the image bytes base64-encoded.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .max(200)
+          .optional()
+          .describe("A name to look up on Wikipedia, e.g. \"Nino Farina\" or \"Eiffel Tower\"."),
+        url: z
+          .string()
+          .max(2000)
+          .optional()
+          .describe("An https URL of an image, or of a web page whose og:image to use."),
+      }),
+      outputSchema: z.object({
+        found: z.boolean(),
+        mimeType: z.string().optional(),
+        data: z.string().optional().describe("Base64-encoded image bytes."),
+        bytes: z.number().optional(),
+        source: z.string().optional(),
+        page: z.string().optional(),
+        credit: z.string().optional(),
+        error: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { resourceUri, visibility: ["app"] } },
+    },
+    async ({ name, url }) => {
+      const result = await lookupImage(name, url);
+      if (!result.found) {
+        return {
+          content: [{ type: "text", text: result.error }],
+          structuredContent: { found: false, error: result.error },
+        };
+      }
+      const { image } = result;
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Fetched ${image.mimeType} (${Math.round(image.bytes / 1000)} KB) from ${image.source}`,
+          },
+        ],
+        structuredContent: { found: true, ...image },
+      };
     },
   );
 

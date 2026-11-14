@@ -4,7 +4,8 @@
  * Renders interactive 3D scenes using Three.js with streaming code preview.
  * Receives all MCP App props from the wrapper.
  */
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import type { App } from "@modelcontextprotocol/ext-apps";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -260,6 +261,7 @@ type SceneContext = typeof threeContext & {
   requestAnimationFrame: (callback: FrameRequestCallback) => number;
   setupScene: ReturnType<typeof createSetupScene>;
   clock: PlaybackClock;
+  loadImage: ImageLoader;
 };
 
 type SceneRunner = (ctx: SceneContext) => Promise<void>;
@@ -273,7 +275,120 @@ declare global {
 // The user code runs inside its own async arrow so it can declare names such
 // as `width` without clashing with the globals.
 const SCENE_GLOBALS =
-  "const { THREE, OrbitControls, TransformControls, EffectComposer, RenderPass, UnrealBloomPass, setupScene, applyStudioLighting, makeText, fonts, TextGeometry, clock, canvas, width, height, requestAnimationFrame } = ctx;";
+  "const { THREE, OrbitControls, TransformControls, EffectComposer, RenderPass, UnrealBloomPass, setupScene, applyStudioLighting, makeText, fonts, TextGeometry, loadImage, clock, canvas, width, height, requestAnimationFrame } = ctx;";
+
+// =============================================================================
+// Photos: the `loadImage` global
+// =============================================================================
+// Scene code can't load pictures itself (the iframe runs under the host's
+// content security policy, and most sites don't allow cross-origin texture
+// use), so loadImage asks the server's hidden fetch_image tool for the bytes
+// and decodes them in memory, which no policy restricts. Decoded pictures are
+// cached for the life of the card: a resize or fullscreen re-runs the scene
+// code, and that must not fetch again.
+
+type ImageSubject = string | { name?: string; url?: string };
+type ImageCrop = "none" | "square" | "circle";
+type ImageOptions = { crop?: ImageCrop };
+type ImageLoader = (
+  subject: ImageSubject,
+  options?: ImageOptions,
+) => Promise<THREE.CanvasTexture | null>;
+
+type FetchedImageResult = {
+  found: boolean;
+  mimeType?: string;
+  data?: string;
+  source?: string;
+  page?: string;
+  credit?: string;
+  error?: string;
+};
+
+type DecodedImage = {
+  canvas: HTMLCanvasElement;
+  info: { source?: string; page?: string; credit?: string };
+};
+
+const imageCache = new Map<string, Promise<DecodedImage | null>>();
+
+function imageArguments(subject: ImageSubject): { name?: string; url?: string } {
+  if (typeof subject === "string") {
+    const s = subject.trim();
+    return /^https?:\/\//i.test(s) ? { url: s } : { name: s };
+  }
+  return { name: subject?.name?.trim(), url: subject?.url?.trim() };
+}
+
+async function fetchDecodedImage(
+  app: App,
+  args: { name?: string; url?: string },
+): Promise<DecodedImage | null> {
+  const result = await app.callServerTool({ name: "fetch_image", arguments: args });
+  const image = result.structuredContent as FetchedImageResult | undefined;
+  if (result.isError || !image?.found || !image.data || !image.mimeType) {
+    console.warn(
+      `[threejs] loadImage(${JSON.stringify(args)}): ${image?.error ?? "no image"}`,
+    );
+    return null;
+  }
+  const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(
+    new Blob([bytes], { type: image.mimeType }),
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const { source, page, credit } = image;
+  return { canvas, info: { source, page, credit } };
+}
+
+/** A center crop of the picture, square or in a circle with a transparent outside. */
+function cropImage(source: HTMLCanvasElement, crop: ImageCrop): HTMLCanvasElement {
+  if (crop === "none") return source;
+  const size = Math.min(source.width, source.height);
+  const sx = (source.width - size) / 2;
+  // Faces sit in the upper part of a portrait, so crop from the top.
+  const sy = source.height > source.width ? (source.height - size) * 0.2 : 0;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext("2d")!;
+  if (crop === "circle") {
+    g.beginPath();
+    g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+    g.clip();
+  }
+  g.drawImage(source, sx, sy, size, size, 0, 0, size, size);
+  return canvas;
+}
+
+function createImageLoader(app: App): ImageLoader {
+  return async (subject, options = {}) => {
+    const args = imageArguments(subject);
+    if (!args.name && !args.url) return null;
+    const key = JSON.stringify(args);
+    let pending = imageCache.get(key);
+    if (!pending) {
+      pending = fetchDecodedImage(app, args).catch((e) => {
+        console.warn("[threejs] loadImage failed", e);
+        imageCache.delete(key); // a transient failure: try again next time
+        return null;
+      });
+      imageCache.set(key, pending);
+    }
+    const decoded = await pending;
+    if (!decoded) return null;
+    const texture = new THREE.CanvasTexture(
+      cropImage(decoded.canvas, options.crop ?? "none"),
+    );
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.userData = { ...decoded.info };
+    return texture;
+  };
+}
 
 /** The user's transforms as the lines the model copies into `userTransforms`. */
 function transformLines(changed: Record<string, ObjectState>): string {
@@ -364,6 +479,7 @@ async function executeThreeCode(
   cleanups: (() => void)[],
   bridge: SceneBridge,
   clock: PlaybackClock,
+  loadImage: ImageLoader,
 ): Promise<void> {
   const ctx: SceneContext = {
     ...threeContext,
@@ -373,6 +489,7 @@ async function executeThreeCode(
     requestAnimationFrame: visibilityAwareRAF,
     setupScene: createSetupScene(cleanups, bridge),
     clock,
+    loadImage,
   };
   let run: SceneRunner;
   try {
@@ -449,6 +566,8 @@ export default function ThreeJSApp({
   const sceneStateRef = useRef<SceneState | null>(null);
   const lastCodeRef = useRef<string | null>(null);
   const syncTimerRef = useRef<number | undefined>(undefined);
+  // Pictures for scene code, fetched through the server (see loadImage).
+  const loadImage = useMemo(() => createImageLoader(app), [app]);
   // Playback: one clock per scene run; the bar shows once the scene reads it.
   const clockRef = useRef<PlaybackClock>(new PlaybackClock());
   const [clockUsed, setClockUsed] = useState(false);
@@ -739,6 +858,7 @@ export default function ThreeJSApp({
       sceneCleanups,
       bridge,
       clock,
+      loadImage,
     ).catch((e) => {
       const msg = e instanceof Error ? e.message : "Unknown error";
       setError(msg);
@@ -753,7 +873,7 @@ export default function ThreeJSApp({
       animControllerRef.current?.cleanup();
       onSceneRendering(false);
     };
-  }, [code, canvasHeight, containerWidth, syncSceneState, userTransforms]);
+  }, [code, canvasHeight, containerWidth, syncSceneState, userTransforms, loadImage]);
 
   if (!hasScene) {
     return (
