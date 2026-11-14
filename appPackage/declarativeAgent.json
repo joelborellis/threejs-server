@@ -43,5 +43,10 @@
             "id": "action_1",
             "file": "ai-plugin.json"
         }
+    ],
+    "capabilities": [
+        {
+            "name": "WebSearch"
+        }
     ]
 }
