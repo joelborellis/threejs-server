@@ -2,7 +2,7 @@
   "servers": {
     "threejs": {
       "type": "http",
-      "url": "https://r8pjg5cz-3001.use2.devtunnels.ms/mcp"
+      "url": "https://threejs-mcp.bluesmoke-09d871de.eastus.azurecontainerapps.io/mcp"
     }
   }
 }
