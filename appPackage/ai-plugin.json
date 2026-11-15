@@ -6,15 +6,238 @@
     "description_for_model": "Builds and changes interactive 3D scenes that render as a card in the chat. Use its functions whenever the user asks to make, build, show, draw, create, model, animate, arrange, change or explore something visual or spatial: an object, a place, a landscape, a room, a building, a machine, a product, a planet or solar system, a cell or anatomy, a molecule, a chart in 3D, 3D text or a title, particles, a podium, a diagram, a process, or any scene they want to orbit, zoom, click, move or view full screen. Also use it when the user refers to a part they selected in the card, asks what a part does, asks to move, rotate, recolor, add or remove something in the current scene, or presses a follow-up button under the scene. Prefer it over a text-only answer for anything that can be shown as a 3D scene.",
     "contact_email": "publisher-email@example.com",
     "namespace": "threejs",
-    "functions": [],
+    "functions": [
+        {
+            "name": "show_threejs_scene",
+            "description": "Use this for every request to make, show, build, draw, create, model, animate, arrange or change anything visual, even if the user does not say 3D. Runs `code` in an interactive card. Globals: THREE (r181), OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, setupScene, applyStudioLighting, makeText, TextGeometry, fonts, loadImage, clock, canvas, width, height. Write complete code: new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }), renderer.setSize(width, height), applyStudioLighting(scene, renderer), a light, OrbitControls, an animation loop using clock.getElapsedTime(), and setupScene({ scene, camera, renderer, controls, objects: { name: object }, labels: { name: \"Caption\" } }) so the user can click, label and move them. makeText(\"Hi\") makes 3D text; await loadImage(\"name or URL\") gives a picture texture or null. No import, require, fetch or files. To change a scene, resend all the code. Copy any \"3D card:\" note lines into `userTransforms`. Pass two follow-ups in `actions`."
+        },
+        {
+            "name": "remember_scene_state",
+            "description": "Called by the 3D card, not the model: stores what the user selected and the transforms they set by hand, so get_scene_state can report them and the next render keeps them."
+        },
+        {
+            "name": "fetch_image",
+            "description": "Called by the 3D card, not the model: fetches a picture for the card's loadImage helper, by subject name (the lead image of its Wikipedia article) or by https URL of an image or web page, and returns the image bytes base64-encoded."
+        },
+        {
+            "name": "get_scene_state",
+            "description": "What the user is doing in the 3D card right now: the object they selected by clicking it or its label, the objects they can click, and what they moved by hand. Call it when the user says \"this\", \"it\", \"this part\" or \"the selected one\", or asks about a part without naming it, and their message has no \"3D card:\" note naming the selection. Do that before asking which part they mean, and call it again on each such message: the selection changes as the user clicks."
+        },
+        {
+            "name": "learn_threejs",
+            "description": "Get documentation and examples for using the Three.js View"
+        }
+    ],
     "runtimes": [
         {
             "type": "RemoteMCPServer",
             "spec": {
-                "url": "${{MCP_SERVER_URL}}"
+                "url": "${{MCP_SERVER_URL}}",
+                "mcp_tool_description": {
+                    "tools": [
+                        {
+                            "name": "show_threejs_scene",
+                            "title": "Show Three.js Scene",
+                            "description": "Use this for every request to make, show, build, draw, create, model, animate, arrange or change anything visual, even if the user does not say 3D. Runs `code` in an interactive card. Globals: THREE (r181), OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, setupScene, applyStudioLighting, makeText, TextGeometry, fonts, loadImage, clock, canvas, width, height. Write complete code: new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }), renderer.setSize(width, height), applyStudioLighting(scene, renderer), a light, OrbitControls, an animation loop using clock.getElapsedTime(), and setupScene({ scene, camera, renderer, controls, objects: { name: object }, labels: { name: \"Caption\" } }) so the user can click, label and move them. makeText(\"Hi\") makes 3D text; await loadImage(\"name or URL\") gives a picture texture or null. No import, require, fetch or files. To change a scene, resend all the code. Copy any \"3D card:\" note lines into `userTransforms`. Pass two follow-ups in `actions`.",
+                            "inputSchema": {
+                                "type": "object",
+                                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                "properties": {
+                                    "code": {
+                                        "default": "const scene = new THREE.Scene();\nconst camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);\nconst renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });\nrenderer.setSize(width, height);\nrenderer.setClearColor(0x000000, 0); // Transparent background\n\nconst cube = new THREE.Mesh(\n  new THREE.BoxGeometry(1, 1, 1),\n  new THREE.MeshStandardMaterial({ color: 0x00ff88 })\n);\nscene.add(cube);\n\nscene.add(new THREE.DirectionalLight(0xffffff, 1));\nscene.add(new THREE.AmbientLight(0x404040));\n\ncamera.position.z = 3;\n\nfunction animate() {\n  requestAnimationFrame(animate);\n  cube.rotation.x += 0.01;\n  cube.rotation.y += 0.01;\n  renderer.render(scene, camera);\n}\nanimate();",
+                                        "description": "Complete JavaScript that builds and animates the scene using only the globals listed in the tool description",
+                                        "type": "string"
+                                    },
+                                    "height": {
+                                        "default": 400,
+                                        "description": "Height in pixels",
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                    },
+                                    "actions": {
+                                        "description": "Up to two short follow-up requests the user might want next, shown as buttons under the scene; pressing one sends that text as the user's next message. Example: [\"Add Saturn's rings\", \"Make it night\"]",
+                                        "maxItems": 2,
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 60
+                                        }
+                                    },
+                                    "userTransforms": {
+                                        "description": "The lines from the \"3D card:\" note in the user's message, copied verbatim, e.g. \"chair.position.set(2.10, 0.00, -0.80); chair.rotation.set(0.000, 1.571, 0.000); chair.scale.set(1.00, 1.00, 1.00);\". The user set these by hand in the card; the card re-applies them after the code runs. Pass them on every call until the user asks to move or reset those objects.",
+                                        "type": "string"
+                                    }
+                                }
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            },
+                            "_meta": {
+                                "ui": {
+                                    "resourceUri": "ui://threejs/mcp-app.html"
+                                },
+                                "ui/resourceUri": "ui://threejs/mcp-app.html"
+                            },
+                            "outputSchema": {
+                                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                "type": "object",
+                                "properties": {
+                                    "success": {
+                                        "type": "boolean"
+                                    }
+                                },
+                                "required": [
+                                    "success"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        {
+                            "name": "remember_scene_state",
+                            "title": "Remember Scene State",
+                            "description": "Called by the 3D card, not the model: stores what the user selected and the transforms they set by hand, so get_scene_state can report them and the next render keeps them.",
+                            "inputSchema": {
+                                "type": "object",
+                                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                "properties": {
+                                    "transforms": {
+                                        "default": "",
+                                        "description": "Lines such as chair.position.set(2.10, 0.00, -0.80); chair.rotation.set(0, 1.571, 0); chair.scale.set(1, 1, 1);",
+                                        "type": "string"
+                                    },
+                                    "selected": {
+                                        "description": "The name of the object the user selected, or null when nothing is selected.",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "names": {
+                                        "description": "The names of the objects the user can click.",
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            },
+                            "_meta": {
+                                "ui": {
+                                    "resourceUri": "ui://threejs/mcp-app.html",
+                                    "visibility": [
+                                        "app"
+                                    ]
+                                },
+                                "ui/resourceUri": "ui://threejs/mcp-app.html"
+                            }
+                        },
+                        {
+                            "name": "fetch_image",
+                            "title": "Fetch Image",
+                            "description": "Called by the 3D card, not the model: fetches a picture for the card's loadImage helper, by subject name (the lead image of its Wikipedia article) or by https URL of an image or web page, and returns the image bytes base64-encoded.",
+                            "inputSchema": {
+                                "type": "object",
+                                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                "properties": {
+                                    "name": {
+                                        "description": "A name to look up on Wikipedia, e.g. \"Nino Farina\" or \"Eiffel Tower\".",
+                                        "type": "string",
+                                        "maxLength": 200
+                                    },
+                                    "url": {
+                                        "description": "An https URL of an image, or of a web page whose og:image to use.",
+                                        "type": "string",
+                                        "maxLength": 2000
+                                    }
+                                }
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            },
+                            "_meta": {
+                                "ui": {
+                                    "resourceUri": "ui://threejs/mcp-app.html",
+                                    "visibility": [
+                                        "app"
+                                    ]
+                                },
+                                "ui/resourceUri": "ui://threejs/mcp-app.html"
+                            },
+                            "outputSchema": {
+                                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                "type": "object",
+                                "properties": {
+                                    "found": {
+                                        "type": "boolean"
+                                    },
+                                    "mimeType": {
+                                        "type": "string"
+                                    },
+                                    "data": {
+                                        "description": "Base64-encoded image bytes.",
+                                        "type": "string"
+                                    },
+                                    "bytes": {
+                                        "type": "number"
+                                    },
+                                    "source": {
+                                        "type": "string"
+                                    },
+                                    "page": {
+                                        "type": "string"
+                                    },
+                                    "credit": {
+                                        "type": "string"
+                                    },
+                                    "error": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "found"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        {
+                            "name": "get_scene_state",
+                            "title": "Get Scene State",
+                            "description": "What the user is doing in the 3D card right now: the object they selected by clicking it or its label, the objects they can click, and what they moved by hand. Call it when the user says \"this\", \"it\", \"this part\" or \"the selected one\", or asks about a part without naming it, and their message has no \"3D card:\" note naming the selection. Do that before asking which part they mean, and call it again on each such message: the selection changes as the user clicks.",
+                            "inputSchema": {
+                                "type": "object",
+                                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                "properties": {}
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
+                        },
+                        {
+                            "name": "learn_threejs",
+                            "title": "Learn Three.js",
+                            "description": "Get documentation and examples for using the Three.js View",
+                            "inputSchema": {
+                                "type": "object",
+                                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                                "properties": {}
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
+                        }
+                    ]
+                }
             },
             "run_for_functions": [
-                "*"
+                "show_threejs_scene",
+                "remember_scene_state",
+                "fetch_image",
+                "get_scene_state",
+                "learn_threejs"
             ],
             "auth": {
                 "type": "None"
