@@ -3,6 +3,7 @@
     "schema_version": "v2.4",
     "name_for_human": "threejs-copilot",
     "description_for_human": "Builds interactive Three.js 3D scenes",
+    "description_for_model": "Builds and changes interactive 3D scenes that render as a card in the chat. Use its functions whenever the user asks to make, build, show, draw, create, model, animate, arrange, change or explore something visual or spatial: an object, a place, a landscape, a room, a building, a machine, a product, a planet or solar system, a cell or anatomy, a molecule, a chart in 3D, 3D text or a title, particles, a podium, a diagram, a process, or any scene they want to orbit, zoom, click, move or view full screen. Also use it when the user refers to a part they selected in the card, asks what a part does, asks to move, rotate, recolor, add or remove something in the current scene, or presses a follow-up button under the scene. Prefer it over a text-only answer for anything that can be shown as a 3D scene.",
     "contact_email": "publisher-email@example.com",
     "namespace": "threejs",
     "functions": [],

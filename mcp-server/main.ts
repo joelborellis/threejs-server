@@ -25,6 +25,15 @@ export async function startStreamableHTTPServer(
   const app = createMcpExpressApp({ host: "0.0.0.0" });
   app.use(cors());
 
+  // Request log: who is calling /mcp and with what Accept header.
+  app.use("/mcp", (req: Request, _res: Response, next) => {
+    const method = req.body?.method ?? "";
+    console.log(
+      `${new Date().toISOString()} ${req.method} /mcp ${method} accept="${req.headers.accept ?? ""}" ua="${req.headers["user-agent"] ?? ""}"`,
+    );
+    next();
+  });
+
   // Health check for Container Apps probes and the deploy scripts.
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ ok: true });
